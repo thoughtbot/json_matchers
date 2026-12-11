@@ -4,6 +4,9 @@ master
 * Parse and expand the schemas in `JsonMatchers.schema_root` once, then share
   them across assertions until a schema file is added, removed, or changed.
   Fixes the slowdown introduced in `0.11.0`. [#101]
+* Expand a schema's references against only the schemas it refers to, rather
+  than expanding every schema in `JsonMatchers.schema_root` against every
+  other schema.
 * Ignore JSON documents in `JsonMatchers.schema_root` that are not valid JSON
   Schemas, unless they're the schema being asserted against. [#107]
 * An unresolvable `$ref` in a schema fails the assertion with a message, instead
