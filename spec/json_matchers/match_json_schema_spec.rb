@@ -308,6 +308,57 @@ describe JsonMatchers, "#match_json_schema" do
     expect(json).to match_json_schema(schema)
   end
 
+  it "only reads the JSON documents that an assertion references" do
+    unrelated = create(:schema, name: "node_modules/package", json: { "name": "unrelated" })
+    create(:schema, :location, name: "item")
+    schema = create(:schema, name: "collection", json: {
+      "id": "file:/collection.json#",
+      "type": "array",
+      "items": { "$ref": "file:/item.json#" },
+    })
+    json = [build(:response, :location).to_h]
+    allow(File).to receive(:read).and_call_original
+
+    expect(json).to match_json_schema(schema)
+    expect(File).not_to have_received(:read)
+      .with(File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s))
+  end
+
+  it "resolves references to a schema whose id does not match its path" do
+    create(:schema, name: "geo", json: {
+      "id": "https://json-schema.org/geo",
+      "type": "object",
+      "required": ["latitude"],
+      "properties": { "latitude": { "type": "number" } },
+    })
+    schema = create(:schema, name: "places", json: {
+      "id": "file:/places.json#",
+      "type": "array",
+      "items": { "$ref": "https://json-schema.org/geo#" },
+    })
+
+    expect([{ "latitude": 1 }]).to match_json_schema(schema)
+    expect([{ "latitude": "1" }]).not_to match_json_schema(schema)
+  end
+
+  it "resolves references to the schema that declares the id, rather than its path" do
+    create(:schema, name: "item", json: { "id": "file:/other.json#", "type": "string" })
+    create(:schema, name: "nested/item", json: {
+      "id": "file:/item.json#",
+      "type": "object",
+      "required": ["latitude"],
+      "properties": { "latitude": { "type": "number" } },
+    })
+    schema = create(:schema, name: "places", json: {
+      "id": "file:/places.json#",
+      "type": "array",
+      "items": { "$ref": "file:/item.json#" },
+    })
+
+    expect([{ "latitude": 1 }]).to match_json_schema(schema)
+    expect(["1"]).not_to match_json_schema(schema)
+  end
+
   context "when passed a Hash" do
     it "validates that the schema matches" do
       schema = create(:schema, :location)
