@@ -1,6 +1,10 @@
 master
 ======
 
+* Raise `JsonMatchers::InvalidSchemaError` (instead of
+  `JsonSchema::AggregateError`) when a schema is valid JSON, but not a valid
+  JSON Schema.
+
 0.11.1
 ======
 

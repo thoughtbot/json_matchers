@@ -6,7 +6,7 @@ module JsonMatchers
 
     def parse
       JsonSchema.parse!(schema_data)
-    rescue JSON::ParserError, JsonSchema::SchemaError => error
+    rescue JSON::ParserError, JsonSchema::Error => error
       raise InvalidSchemaError.new(error)
     end
 

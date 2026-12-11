@@ -11,6 +11,16 @@ describe JsonMatchers, "#match_json_schema" do
     }.to raise_error(JsonMatchers::InvalidSchemaError)
   end
 
+  it "fails with a JSON document that is not a valid JSON schema" do
+    schema = create(:schema, json: { "type": 5 })
+
+    json = build(:response)
+
+    expect {
+      expect(json).to match_json_schema(schema)
+    }.to raise_error(JsonMatchers::InvalidSchemaError)
+  end
+
   it "does not fail with an empty JSON body" do
     schema = create(:schema, {})
 

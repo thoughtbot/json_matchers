@@ -12,6 +12,16 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     end
   end
 
+  test "fails with a JSON document that is not a valid JSON schema" do
+    schema = create(:schema, json: { "type": 5 })
+
+    json = build(:response)
+
+    assert_raises JsonMatchers::InvalidSchemaError do
+      assert_matches_json_schema(json, schema)
+    end
+  end
+
   test "does not fail with an empty JSON body" do
     schema = create(:schema, {})
 
