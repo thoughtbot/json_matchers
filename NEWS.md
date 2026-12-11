@@ -17,6 +17,8 @@ master
   the schema root is only listed when that file doesn't declare a matching
   `id`. Changes are detected without listing the schema root's directories
   before every assertion. [#107]
+* Add `JsonMatchers.schema_glob` to limit which files within
+  `JsonMatchers.schema_root` are treated as schemas. [#107]
 * An unresolvable `$ref` in a schema fails the assertion with a message, instead
   of raising `JsonSchema::AggregateError` from every assertion.
 * Raise `JsonMatchers::InvalidSchemaError` (instead of

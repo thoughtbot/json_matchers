@@ -314,6 +314,47 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     refute_includes paths, File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s)
   end
 
+  test "only reads the JSON documents that JsonMatchers.schema_glob matches" do
+    unrelated = create(:schema, name: "node_modules/package", json: { "id": "unrelated" })
+    create(:schema, name: "shared/geo", json: {
+      "id": "https://json-schema.org/geo",
+      "type": "object",
+      "required": ["latitude"],
+      "properties": { "latitude": { "type": "number" } },
+    })
+    schema = create(:schema, name: "schemas/places", json: {
+      "id": "file:/schemas/places.json#",
+      "type": "array",
+      "items": { "$ref": "https://json-schema.org/geo#" },
+    })
+    read = File.method(:read)
+    paths = []
+
+    with_schema_glob(["schemas/**/*.json", "shared/*.json"]) do
+      File.stub(:read, ->(path, *args) { paths << path.to_s; read.call(path, *args) }) do
+        assert_matches_json_schema([{ "latitude": 1 }], schema)
+        refute_matches_json_schema([{ "latitude": "1" }], schema)
+      end
+    end
+
+    refute_includes paths, File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s)
+  end
+
+  test "does not resolve references to documents that JsonMatchers.schema_glob doesn't match" do
+    item = create(:schema, :location, name: "other/item")
+    schema = create(:schema, name: "schemas/places", json: {
+      "id": "file:/schemas/places.json#",
+      "type": "array",
+      "items": { "$ref": "file:/other/item.json#" },
+    })
+    json = build(:response, :location)
+
+    with_schema_glob("schemas/**/*.json") do
+      refute_matches_json_schema([json.to_h], schema)
+      assert_matches_json_schema(json, item)
+    end
+  end
+
   test "resolves references to a schema whose id does not match its path" do
     create(:schema, name: "geo", json: {
       "id": "https://json-schema.org/geo",
@@ -525,5 +566,13 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     error_message = json.squish
 
     assert_includes sanitized_message, error_message
+  end
+
+  def with_schema_glob(schema_glob)
+    JsonMatchers.schema_glob = schema_glob
+
+    yield
+  ensure
+    JsonMatchers.schema_glob = nil
   end
 end

@@ -32,10 +32,14 @@ module JsonMatchers
     Expansion = Struct.new(:schema, :signatures)
     private_constant :Expansion
 
-    attr_reader :schema_root
+    attr_reader :schema_root, :schema_glob
 
-    def initialize(schema_root)
+    # `schema_glob` limits which files within `schema_root` are treated as
+    # schemas: a pattern (or an Array of patterns) relative to `schema_root`.
+    # When it's `nil`, every `*.json` file is a schema.
+    def initialize(schema_root, schema_glob = nil)
       @schema_root = schema_root.to_s
+      @schema_glob = schema_glob && Array(schema_glob).map(&:to_s).freeze
       @root = File.expand_path(@schema_root)
       @mutex = Mutex.new
       @listing = nil
@@ -255,7 +259,7 @@ module JsonMatchers
       if [nil, "file"].include?(uri.scheme) && uri.host.to_s.empty? && uri.path.end_with?(".json")
         path = File.expand_path(File.join(root, uri.path))
 
-        path if path.start_with?(File.join(root, ""))
+        path if path.start_with?(File.join(root, "")) && schema_file?(path)
       end
     rescue URI::Error
       nil
@@ -375,16 +379,28 @@ module JsonMatchers
       nil
     end
 
-    # follow one symlink and direct children
-    # http://stackoverflow.com/questions/357754/can-i-traverse-symlinked-directories-in-ruby-with-a-glob
-    #
-    # The pattern matches nested entries more than once, so remove duplicates.
-    def glob(pattern)
-      Dir.glob("#{root}/**{,/*/**}/#{pattern}").map { |path| File.expand_path(path) }.uniq.sort
+    def schema_files
+      if schema_glob
+        Dir.glob(schema_glob, base: root).map { |path| File.expand_path(path, root) }.uniq.sort
+      else
+        # follow one symlink and direct children
+        # http://stackoverflow.com/questions/357754/can-i-traverse-symlinked-directories-in-ruby-with-a-glob
+        #
+        # The pattern matches nested entries more than once, so remove
+        # duplicates.
+        Dir.glob("#{root}/**{,/*/**}/*.json").map { |path| File.expand_path(path) }.uniq.sort
+      end
     end
 
-    def schema_files
-      glob("*.json")
+    # Whether `schema_glob` matches the path, without listing the schema root.
+    def schema_file?(path)
+      return true if schema_glob.nil?
+
+      relative_path = path[File.join(root, "").length..-1]
+
+      schema_glob.any? do |pattern|
+        File.fnmatch?(pattern, relative_path, File::FNM_PATHNAME | File::FNM_EXTGLOB)
+      end
     end
   end
 end
