@@ -236,6 +236,44 @@ describe JsonMatchers, "#match_json_schema" do
     expect(json).to match_json_schema(schema)
   end
 
+  it "validates against a schema whose references changed since a previous assertion" do
+    create(:schema, :location, name: "item")
+    first, second = ["first", "second"].map do |name|
+      create(:schema, name: name, json: {
+        "id": "file:/#{name}.json#",
+        "type": "array",
+        "items": { "$ref": "file:/item.json#" },
+      })
+    end
+    json = [build(:response, :location).to_h]
+
+    expect(json).to match_json_schema(first)
+
+    create(:schema, name: "item", json: { "id": "file:/item.json#", "type": "string" })
+
+    expect(json).not_to match_json_schema(second)
+    expect(json).not_to match_json_schema(first)
+  end
+
+  it "resolves references to a schema added without changing its directory's modification time" do
+    schema = create(:schema, name: "collection", json: {
+      "id": "file:/collection.json#",
+      "type": "array",
+      "items": { "$ref": "file:/item.json#" },
+    })
+    json = [build(:response, :location).to_h]
+
+    expect(json).not_to match_json_schema(schema)
+
+    directory = File.expand_path(JsonMatchers.schema_root)
+    unchanged = File.stat(directory)
+    allow(File).to receive(:stat).and_call_original
+    allow(File).to receive(:stat).with(directory).and_return(unchanged)
+    create(:schema, :location, name: "item")
+
+    expect(json).to match_json_schema(schema)
+  end
+
   it "resolves references to an id declared by a nested schema" do
     create(:schema, name: "shared", json: {
       "id": "file:/shared.json#",

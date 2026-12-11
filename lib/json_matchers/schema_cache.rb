@@ -12,9 +12,15 @@ module JsonMatchers
   # (directly or indirectly), and only when an assertion depends on it.
   #
   # The work is only repeated when a schema file is added, removed, or
-  # modified.
+  # modified. To detect that without listing every file in the schema root
+  # before every assertion, the cache compares:
+  #
+  # * the modification times of the directories within the schema root, which
+  #   change when a file is added to (or removed from) them, and
+  # * the size and modification time of the asserted schema, along with the
+  #   schemas it depends on.
   class SchemaCache
-    Document = Struct.new(:schema, :references, :expanded)
+    Document = Struct.new(:path, :schema, :references, :expanded)
     private_constant :Document
 
     attr_reader :schema_root
@@ -22,7 +28,8 @@ module JsonMatchers
     def initialize(schema_root)
       @schema_root = schema_root.to_s
       @mutex = Mutex.new
-      @fingerprint = nil
+      @directories = nil
+      @files = nil
       reset
     end
 
@@ -33,41 +40,96 @@ module JsonMatchers
     # `schema_path` cannot be parsed, and `JsonSchema::Error` when its
     # references cannot be expanded.
     def fetch(schema_path)
-      key = schema_path.to_s
+      path = File.expand_path(schema_path.to_s)
 
       mutex.synchronize do
-        refresh
+        refresh(path)
 
-        expanded_schemas.fetch(key) do
-          expanded_schemas[key] = expand(Parser.new(schema_path).parse)
+        expanded_schemas.fetch(path) do
+          schema, dependency_paths =
+            begin
+              expand(path)
+            rescue JsonSchema::Error
+              # A schema it depends on might have been added without changing
+              # the modification time of its directory (on file systems with
+              # coarse modification times, for example).
+              raise unless rescan
+
+              expand(path)
+            end
+
+          watched_paths[path] = [path] + dependency_paths
+          expanded_schemas[path] = schema
         end
       end
     end
 
     private
 
-    attr_reader :mutex, :expanded_schemas
+    attr_reader :mutex, :expanded_schemas, :watched_paths
 
     def reset
       @documents = nil
       @document_store = nil
       @expanded_schemas = {}
+      @watched_paths = {}
     end
 
-    def refresh
-      fingerprint = schema_paths.map do |path|
-        stat = File.stat(path) rescue nil
-        stat && [path, stat.size, stat.mtime]
+    def refresh(path)
+      if @files.nil? ||
+          !@files.key?(path) ||
+          changed?(@directories) ||
+          changed?(@files, watched_paths.fetch(path, []))
+        rescan
       end
+    end
 
-      if fingerprint != @fingerprint
-        @fingerprint = fingerprint
+    # Lists the files and directories within the schema root, and starts over
+    # when any file has been added, removed, or modified since the last scan.
+    #
+    # Returns `true` when the cache started over.
+    def rescan
+      @directories = signatures(schema_directories)
+      files = signatures(schema_files)
+
+      if files != @files
+        @files = files
         reset
+        true
+      else
+        false
       end
     end
 
-    def expand(schema)
+    def signatures(paths)
+      paths.each_with_object({}) { |path, signatures| signatures[path] = signature(path) }
+    end
+
+    def signature(path)
+      stat = File.stat(path)
+
+      [stat.ino, stat.size, stat.mtime]
+    rescue SystemCallError
+      nil
+    end
+
+    def changed?(signatures, paths = signatures.keys)
+      paths.any? { |path| signature(path) != signatures[path] }
+    end
+
+    # Returns the expanded schema, along with the paths of the documents it
+    # was expanded against.
+    def expand(path, rescan_stale_documents: true)
+      schema = Parser.new(Pathname.new(path)).parse
       dependencies = dependencies_of(schema)
+      dependency_paths = dependencies ? dependencies.map(&:path) : @files.keys
+
+      # The documents were parsed when they were first needed, which might
+      # have been before they were last modified. Only start over once: should
+      # they change again, the next fetch will notice.
+      if rescan_stale_documents && changed?(@files, dependency_paths) && rescan
+        return expand(path, rescan_stale_documents: false)
+      end
 
       store =
         if dependencies
@@ -82,7 +144,7 @@ module JsonMatchers
 
       schema.expand_references!(store: store)
 
-      schema
+      [schema, dependency_paths]
     end
 
     # Expands a schema shared by the documents in the schema root against its
@@ -168,9 +230,9 @@ module JsonMatchers
     # are parsed once and shared, and their references are expanded once one
     # of them is asserted against.
     def documents
-      @documents ||= each_schema.each_with_object({}) do |schema, documents|
+      @documents ||= each_schema.each_with_object({}) do |(path, schema), documents|
         documents[schema.uri.chomp("#")] =
-          Document.new(schema, references_in(schema.data), false)
+          Document.new(path, schema, references_in(schema.data), false)
       end
     end
 
@@ -179,7 +241,7 @@ module JsonMatchers
     # references could be traced to the documents they depend on.
     def document_store
       @document_store ||= begin
-        schemas = each_schema.to_a
+        schemas = each_schema.map { |_path, schema| schema }
         store = build_store(schemas)
 
         schemas.each { |schema| schema.expand_references(store: store) }
@@ -201,23 +263,33 @@ module JsonMatchers
     def each_schema
       return to_enum(:each_schema) unless block_given?
 
-      @fingerprint.compact.each do |path, *|
+      @files.each_key do |path|
         begin
           schema = Parser.new(Pathname.new(path)).parse
-        rescue InvalidSchemaError
+        rescue InvalidSchemaError, SystemCallError
           next
         end
 
-        yield schema unless schema.uri.nil?
+        yield path, schema unless schema.uri.nil?
       end
     end
 
-    def schema_paths
-      # follow one symlink and direct children
-      # http://stackoverflow.com/questions/357754/can-i-traverse-symlinked-directories-in-ruby-with-a-glob
-      #
-      # The pattern matches nested files more than once, so remove duplicates.
-      Dir.glob("#{schema_root}/**{,/*/**}/*.json").uniq.sort
+    # follow one symlink and direct children
+    # http://stackoverflow.com/questions/357754/can-i-traverse-symlinked-directories-in-ruby-with-a-glob
+    #
+    # The pattern matches nested entries more than once, so remove duplicates.
+    def glob(pattern)
+      root = File.expand_path(schema_root)
+
+      Dir.glob("#{root}/**{,/*/**}/#{pattern}").map { |path| File.expand_path(path) }.uniq.sort
+    end
+
+    def schema_files
+      glob("*.json")
+    end
+
+    def schema_directories
+      ([File.expand_path(schema_root)] + glob("")).uniq
     end
   end
 end
