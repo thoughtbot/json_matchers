@@ -7,6 +7,8 @@ master
 * Expand a schema's references against only the schemas it refers to, rather
   than expanding every schema in `JsonMatchers.schema_root` against every
   other schema.
+* Detect changes to `JsonMatchers.schema_root` without listing every file before
+  every assertion.
 * Ignore JSON documents in `JsonMatchers.schema_root` that are not valid JSON
   Schemas, unless they're the schema being asserted against. [#107]
 * An unresolvable `$ref` in a schema fails the assertion with a message, instead

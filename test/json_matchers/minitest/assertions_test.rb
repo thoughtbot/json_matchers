@@ -1,5 +1,6 @@
 require_relative "../../test_helper"
 require "active_support/core_ext/string"
+require "minitest/mock"
 
 class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
   test "fails with an invalid JSON schema" do
@@ -219,6 +220,45 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     create(:schema, :location, name: "item")
 
     assert_matches_json_schema(json, schema)
+  end
+
+  test "validates against a schema whose references changed since a previous assertion" do
+    create(:schema, :location, name: "item")
+    first, second = ["first", "second"].map do |name|
+      create(:schema, name: name, json: {
+        "id": "file:/#{name}.json#",
+        "type": "array",
+        "items": { "$ref": "file:/item.json#" },
+      })
+    end
+    json = [build(:response, :location).to_h]
+
+    assert_matches_json_schema(json, first)
+
+    create(:schema, name: "item", json: { "id": "file:/item.json#", "type": "string" })
+
+    refute_matches_json_schema(json, second)
+    refute_matches_json_schema(json, first)
+  end
+
+  test "resolves references to a schema added without changing its directory's modification time" do
+    schema = create(:schema, name: "collection", json: {
+      "id": "file:/collection.json#",
+      "type": "array",
+      "items": { "$ref": "file:/item.json#" },
+    })
+    json = [build(:response, :location).to_h]
+
+    refute_matches_json_schema(json, schema)
+
+    directory = File.expand_path(JsonMatchers.schema_root)
+    unchanged = File.stat(directory)
+    stat = File.method(:stat)
+    create(:schema, :location, name: "item")
+
+    File.stub(:stat, ->(path) { path == directory ? unchanged : stat.call(path) }) do
+      assert_matches_json_schema(json, schema)
+    end
   end
 
   test "resolves references to an id declared by a nested schema" do
