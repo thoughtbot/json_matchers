@@ -297,6 +297,27 @@ describe JsonMatchers, "#match_json_schema" do
     expect([{ "latitude": "1" }]).not_to match_json_schema(schema)
   end
 
+  it "does not parse documents without ids when resolving references to nested ids" do
+    unrelated = create(:schema, name: "node_modules/package", json: { "name": "unrelated" })
+    create(:schema, name: "shared", json: {
+      "id": "file:/shared.json#",
+      "definitions": {
+        "location": { "id": "file:/location.json#", "type": "object" },
+      },
+    })
+    schema = create(:schema, name: "places", json: {
+      "id": "file:/places.json#",
+      "type": "array",
+      "items": { "$ref": "file:/location.json#" },
+    })
+    allow(JsonMatchers::Parser).to receive(:new).and_call_original
+
+    expect([{}]).to match_json_schema(schema)
+    expect([1]).not_to match_json_schema(schema)
+    expect(JsonMatchers::Parser).not_to have_received(:new)
+      .with(Pathname.new(File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s)))
+  end
+
   it "ignores other JSON documents in the schema root that are not schemas" do
     create(:schema, name: "fixtures/array", json: [1, 2, 3])
     create(:schema, name: "fixtures/invalid", json: { "type": 5 })
@@ -306,6 +327,100 @@ describe JsonMatchers, "#match_json_schema" do
     json = build(:response, :location)
 
     expect(json).to match_json_schema(schema)
+  end
+
+  it "only reads the JSON documents that an assertion references" do
+    unrelated = create(:schema, name: "node_modules/package", json: { "name": "unrelated" })
+    create(:schema, :location, name: "item")
+    schema = create(:schema, name: "collection", json: {
+      "id": "file:/collection.json#",
+      "type": "array",
+      "items": { "$ref": "file:/item.json#" },
+    })
+    json = [build(:response, :location).to_h]
+    allow(File).to receive(:read).and_call_original
+
+    expect(json).to match_json_schema(schema)
+    expect(File).not_to have_received(:read)
+      .with(File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s))
+  end
+
+  it "resolves references to a schema whose id does not match its path" do
+    create(:schema, name: "geo", json: {
+      "id": "https://json-schema.org/geo",
+      "type": "object",
+      "required": ["latitude"],
+      "properties": { "latitude": { "type": "number" } },
+    })
+    schema = create(:schema, name: "places", json: {
+      "id": "file:/places.json#",
+      "type": "array",
+      "items": { "$ref": "https://json-schema.org/geo#" },
+    })
+
+    expect([{ "latitude": 1 }]).to match_json_schema(schema)
+    expect([{ "latitude": "1" }]).not_to match_json_schema(schema)
+  end
+
+  it "resolves references to the schema that declares the id, rather than its path" do
+    create(:schema, name: "item", json: { "id": "file:/other.json#", "type": "string" })
+    create(:schema, name: "nested/item", json: {
+      "id": "file:/item.json#",
+      "type": "object",
+      "required": ["latitude"],
+      "properties": { "latitude": { "type": "number" } },
+    })
+    schema = create(:schema, name: "places", json: {
+      "id": "file:/places.json#",
+      "type": "array",
+      "items": { "$ref": "file:/item.json#" },
+    })
+
+    expect([{ "latitude": 1 }]).to match_json_schema(schema)
+    expect(["1"]).not_to match_json_schema(schema)
+  end
+
+  context "when JsonMatchers.schema_glob is set" do
+    around do |example|
+      JsonMatchers.schema_glob = ["schemas/**/*.json", "shared/*.json"]
+      example.run
+    ensure
+      JsonMatchers.schema_glob = nil
+    end
+
+    it "only reads the JSON documents it matches" do
+      unrelated = create(:schema, name: "node_modules/package", json: { "id": "unrelated" })
+      create(:schema, name: "shared/geo", json: {
+        "id": "https://json-schema.org/geo",
+        "type": "object",
+        "required": ["latitude"],
+        "properties": { "latitude": { "type": "number" } },
+      })
+      schema = create(:schema, name: "schemas/places", json: {
+        "id": "file:/schemas/places.json#",
+        "type": "array",
+        "items": { "$ref": "https://json-schema.org/geo#" },
+      })
+      allow(File).to receive(:read).and_call_original
+
+      expect([{ "latitude": 1 }]).to match_json_schema(schema)
+      expect([{ "latitude": "1" }]).not_to match_json_schema(schema)
+      expect(File).not_to have_received(:read)
+        .with(File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s))
+    end
+
+    it "does not resolve references to documents it doesn't match" do
+      item = create(:schema, :location, name: "other/item")
+      schema = create(:schema, name: "schemas/places", json: {
+        "id": "file:/schemas/places.json#",
+        "type": "array",
+        "items": { "$ref": "file:/other/item.json#" },
+      })
+      json = build(:response, :location)
+
+      expect([json.to_h]).not_to match_json_schema(schema)
+      expect(json).to match_json_schema(item)
+    end
   end
 
   context "when passed a Hash" do

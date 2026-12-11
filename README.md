@@ -225,6 +225,34 @@ This can be configured via `JsonMatchers.schema_root`.
 JsonMatchers.schema_root = "docs/api/schemas"
 ```
 
+Every `*.json` file within `JsonMatchers.schema_root` is treated as a schema
+that other schemas can reference with `$ref`. When the schema root contains
+other JSON documents (for example, when it's your application's root
+directory, alongside `node_modules/` and `tmp/`), limit which files are treated
+as schemas with `JsonMatchers.schema_glob`: a glob pattern, or an Array of
+patterns, relative to `JsonMatchers.schema_root`.
+
+```ruby
+# spec/support/json_matchers.rb
+
+JsonMatchers.schema_root = Rails.root
+JsonMatchers.schema_glob = [
+  "app/schemas/**/*.json",
+  "doc/api/**/*.schema.json",
+]
+```
+
+Schemas that don't match `JsonMatchers.schema_glob` can still be asserted
+against by name (`match_json_schema("config/settings")` reads
+`config/settings.json` within the schema root), but other schemas can't
+reference them.
+
+Patterns are matched with [`Dir.glob`][Dir.glob], so `**` doesn't descend into
+symbolic links to directories. By default (without `JsonMatchers.schema_glob`),
+one level of symbolic links is followed.
+
+[Dir.glob]: https://ruby-doc.org/core/Dir.html#method-c-glob
+
 ## Upgrading from `0.9.x`
 
 Calls to `match_json_schema` and `match_response_schema` no longer accept

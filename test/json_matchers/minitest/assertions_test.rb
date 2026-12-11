@@ -284,6 +284,30 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     refute_matches_json_schema([{ "latitude": "1" }], schema)
   end
 
+  test "does not parse documents without ids when resolving references to nested ids" do
+    unrelated = create(:schema, name: "node_modules/package", json: { "name": "unrelated" })
+    create(:schema, name: "shared", json: {
+      "id": "file:/shared.json#",
+      "definitions": {
+        "location": { "id": "file:/location.json#", "type": "object" },
+      },
+    })
+    schema = create(:schema, name: "places", json: {
+      "id": "file:/places.json#",
+      "type": "array",
+      "items": { "$ref": "file:/location.json#" },
+    })
+    parser = JsonMatchers::Parser.method(:new)
+    paths = []
+
+    JsonMatchers::Parser.stub(:new, ->(path) { paths << path.to_s; parser.call(path) }) do
+      assert_matches_json_schema([{}], schema)
+      refute_matches_json_schema([1], schema)
+    end
+
+    refute_includes paths, File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s)
+  end
+
   test "ignores other JSON documents in the schema root that are not schemas" do
     create(:schema, name: "fixtures/array", json: [1, 2, 3])
     create(:schema, name: "fixtures/invalid", json: { "type": 5 })
@@ -293,6 +317,101 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     json = build(:response, :location)
 
     assert_matches_json_schema(json, schema)
+  end
+
+  test "only reads the JSON documents that an assertion references" do
+    unrelated = create(:schema, name: "node_modules/package", json: { "name": "unrelated" })
+    create(:schema, :location, name: "item")
+    schema = create(:schema, name: "collection", json: {
+      "id": "file:/collection.json#",
+      "type": "array",
+      "items": { "$ref": "file:/item.json#" },
+    })
+    json = [build(:response, :location).to_h]
+    read = File.method(:read)
+    paths = []
+
+    File.stub(:read, ->(path, *args) { paths << path.to_s; read.call(path, *args) }) do
+      assert_matches_json_schema(json, schema)
+    end
+
+    refute_includes paths, File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s)
+  end
+
+  test "only reads the JSON documents that JsonMatchers.schema_glob matches" do
+    unrelated = create(:schema, name: "node_modules/package", json: { "id": "unrelated" })
+    create(:schema, name: "shared/geo", json: {
+      "id": "https://json-schema.org/geo",
+      "type": "object",
+      "required": ["latitude"],
+      "properties": { "latitude": { "type": "number" } },
+    })
+    schema = create(:schema, name: "schemas/places", json: {
+      "id": "file:/schemas/places.json#",
+      "type": "array",
+      "items": { "$ref": "https://json-schema.org/geo#" },
+    })
+    read = File.method(:read)
+    paths = []
+
+    with_schema_glob(["schemas/**/*.json", "shared/*.json"]) do
+      File.stub(:read, ->(path, *args) { paths << path.to_s; read.call(path, *args) }) do
+        assert_matches_json_schema([{ "latitude": 1 }], schema)
+        refute_matches_json_schema([{ "latitude": "1" }], schema)
+      end
+    end
+
+    refute_includes paths, File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s)
+  end
+
+  test "does not resolve references to documents that JsonMatchers.schema_glob doesn't match" do
+    item = create(:schema, :location, name: "other/item")
+    schema = create(:schema, name: "schemas/places", json: {
+      "id": "file:/schemas/places.json#",
+      "type": "array",
+      "items": { "$ref": "file:/other/item.json#" },
+    })
+    json = build(:response, :location)
+
+    with_schema_glob("schemas/**/*.json") do
+      refute_matches_json_schema([json.to_h], schema)
+      assert_matches_json_schema(json, item)
+    end
+  end
+
+  test "resolves references to a schema whose id does not match its path" do
+    create(:schema, name: "geo", json: {
+      "id": "https://json-schema.org/geo",
+      "type": "object",
+      "required": ["latitude"],
+      "properties": { "latitude": { "type": "number" } },
+    })
+    schema = create(:schema, name: "places", json: {
+      "id": "file:/places.json#",
+      "type": "array",
+      "items": { "$ref": "https://json-schema.org/geo#" },
+    })
+
+    assert_matches_json_schema([{ "latitude": 1 }], schema)
+    refute_matches_json_schema([{ "latitude": "1" }], schema)
+  end
+
+  test "resolves references to the schema that declares the id, rather than its path" do
+    create(:schema, name: "item", json: { "id": "file:/other.json#", "type": "string" })
+    create(:schema, name: "nested/item", json: {
+      "id": "file:/item.json#",
+      "type": "object",
+      "required": ["latitude"],
+      "properties": { "latitude": { "type": "number" } },
+    })
+    schema = create(:schema, name: "places", json: {
+      "id": "file:/places.json#",
+      "type": "array",
+      "items": { "$ref": "file:/item.json#" },
+    })
+
+    assert_matches_json_schema([{ "latitude": 1 }], schema)
+    refute_matches_json_schema(["1"], schema)
   end
 
   test "when passed a Hash, validates that the schema matches" do
@@ -471,5 +590,13 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     error_message = json.squish
 
     assert_includes sanitized_message, error_message
+  end
+
+  def with_schema_glob(schema_glob)
+    JsonMatchers.schema_glob = schema_glob
+
+    yield
+  ensure
+    JsonMatchers.schema_glob = nil
   end
 end

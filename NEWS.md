@@ -11,6 +11,17 @@ master
   every assertion.
 * Ignore JSON documents in `JsonMatchers.schema_root` that are not valid JSON
   Schemas, unless they're the schema being asserted against. [#107]
+* Read the schemas in `JsonMatchers.schema_root` when an assertion first
+  references them, rather than reading every JSON document up front. A `$ref`
+  like `file:/users/index.json#` reads `users/index.json` first, and the rest of
+  the schema root is only listed when that file doesn't declare a matching
+  `id`. Changes are detected without listing the schema root's directories
+  before every assertion. [#107]
+* When a reference can't be traced to a document's top-level `id` (for example,
+  a reference to an `id` declared by a nested schema), only consider the
+  documents in `JsonMatchers.schema_root` that declare an `id`. [#107]
+* Add `JsonMatchers.schema_glob` to limit which files within
+  `JsonMatchers.schema_root` are treated as schemas. [#107]
 * An unresolvable `$ref` in a schema fails the assertion with a message, instead
   of raising `JsonSchema::AggregateError` from every assertion.
 * Raise `JsonMatchers::InvalidSchemaError` (instead of
