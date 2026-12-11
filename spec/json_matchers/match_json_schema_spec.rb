@@ -210,6 +210,43 @@ describe JsonMatchers, "#match_json_schema" do
     expect(json).to match_json_schema(posts_index)
   end
 
+  it "validates against a schema that changed since a previous assertion" do
+    schema = create(:schema, :location)
+    json = build(:response, :location)
+
+    expect(json).to match_json_schema(schema)
+
+    create(:schema, name: schema.name, json: { "type": "array" })
+
+    expect(json).not_to match_json_schema(schema)
+  end
+
+  it "resolves references to a schema declared after a previous assertion" do
+    schema = create(:schema, name: "collection", json: {
+      "id": "file:/collection.json#",
+      "type": "array",
+      "items": { "$ref": "file:/item.json#" },
+    })
+    json = [build(:response, :location).to_h]
+
+    expect(json).not_to match_json_schema(schema)
+
+    create(:schema, :location, name: "item")
+
+    expect(json).to match_json_schema(schema)
+  end
+
+  it "ignores other JSON documents in the schema root that are not schemas" do
+    create(:schema, name: "fixtures/array", json: [1, 2, 3])
+    create(:schema, name: "fixtures/invalid", json: { "type": 5 })
+    create(:schema, :invalid, name: "fixtures/unparseable")
+    schema = create(:schema, :location)
+
+    json = build(:response, :location)
+
+    expect(json).to match_json_schema(schema)
+  end
+
   context "when passed a Hash" do
     it "validates that the schema matches" do
       schema = create(:schema, :location)

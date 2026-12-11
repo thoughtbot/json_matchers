@@ -1,9 +1,19 @@
 master
 ======
 
+* Parse and expand the schemas in `JsonMatchers.schema_root` once, then share
+  them across assertions until a schema file is added, removed, or changed.
+  Fixes the slowdown introduced in `0.11.0`. [#101]
+* Ignore JSON documents in `JsonMatchers.schema_root` that are not valid JSON
+  Schemas, unless they're the schema being asserted against. [#107]
+* An unresolvable `$ref` in a schema fails the assertion with a message, instead
+  of raising `JsonSchema::AggregateError` from every assertion.
 * Raise `JsonMatchers::InvalidSchemaError` (instead of
   `JsonSchema::AggregateError`) when a schema is valid JSON, but not a valid
   JSON Schema.
+
+[#101]: https://github.com/thoughtbot/json_matchers/issues/101
+[#107]: https://github.com/thoughtbot/json_matchers/issues/107
 
 0.11.1
 ======

@@ -195,6 +195,43 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     assert_matches_json_schema(json, posts_index)
   end
 
+  test "validates against a schema that changed since a previous assertion" do
+    schema = create(:schema, :location)
+    json = build(:response, :location)
+
+    assert_matches_json_schema(json, schema)
+
+    create(:schema, name: schema.name, json: { "type": "array" })
+
+    refute_matches_json_schema(json, schema)
+  end
+
+  test "resolves references to a schema declared after a previous assertion" do
+    schema = create(:schema, name: "collection", json: {
+      "id": "file:/collection.json#",
+      "type": "array",
+      "items": { "$ref": "file:/item.json#" },
+    })
+    json = [build(:response, :location).to_h]
+
+    refute_matches_json_schema(json, schema)
+
+    create(:schema, :location, name: "item")
+
+    assert_matches_json_schema(json, schema)
+  end
+
+  test "ignores other JSON documents in the schema root that are not schemas" do
+    create(:schema, name: "fixtures/array", json: [1, 2, 3])
+    create(:schema, name: "fixtures/invalid", json: { "type": 5 })
+    create(:schema, :invalid, name: "fixtures/unparseable")
+    schema = create(:schema, :location)
+
+    json = build(:response, :location)
+
+    assert_matches_json_schema(json, schema)
+  end
+
   test "when passed a Hash, validates that the schema matches" do
     schema = create(:schema, :location)
 
