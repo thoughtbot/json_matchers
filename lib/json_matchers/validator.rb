@@ -1,9 +1,7 @@
-require "json_matchers/parser"
-
 module JsonMatchers
   class Validator
-    def initialize(document_store:, schema_path:)
-      @document_store = document_store
+    def initialize(schema_cache:, schema_path:)
+      @schema_cache = schema_cache
       @schema_path = schema_path
     end
 
@@ -17,18 +15,10 @@ module JsonMatchers
 
     private
 
-    attr_reader :document_store, :schema_path
+    attr_reader :schema_cache, :schema_path
 
     def json_schema
-      @json_schema ||= build_json_schema_with_expanded_references
-    end
-
-    def build_json_schema_with_expanded_references
-      json_schema = Parser.new(schema_path).parse
-
-      json_schema.expand_references!(store: document_store)
-
-      json_schema
+      schema_cache.fetch(schema_path)
     end
   end
 end
