@@ -295,6 +295,60 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     assert_matches_json_schema(json, schema)
   end
 
+  test "only reads the JSON documents that an assertion references" do
+    unrelated = create(:schema, name: "node_modules/package", json: { "name": "unrelated" })
+    create(:schema, :location, name: "item")
+    schema = create(:schema, name: "collection", json: {
+      "id": "file:/collection.json#",
+      "type": "array",
+      "items": { "$ref": "file:/item.json#" },
+    })
+    json = [build(:response, :location).to_h]
+    read = File.method(:read)
+    paths = []
+
+    File.stub(:read, ->(path, *args) { paths << path.to_s; read.call(path, *args) }) do
+      assert_matches_json_schema(json, schema)
+    end
+
+    refute_includes paths, File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s)
+  end
+
+  test "resolves references to a schema whose id does not match its path" do
+    create(:schema, name: "geo", json: {
+      "id": "https://json-schema.org/geo",
+      "type": "object",
+      "required": ["latitude"],
+      "properties": { "latitude": { "type": "number" } },
+    })
+    schema = create(:schema, name: "places", json: {
+      "id": "file:/places.json#",
+      "type": "array",
+      "items": { "$ref": "https://json-schema.org/geo#" },
+    })
+
+    assert_matches_json_schema([{ "latitude": 1 }], schema)
+    refute_matches_json_schema([{ "latitude": "1" }], schema)
+  end
+
+  test "resolves references to the schema that declares the id, rather than its path" do
+    create(:schema, name: "item", json: { "id": "file:/other.json#", "type": "string" })
+    create(:schema, name: "nested/item", json: {
+      "id": "file:/item.json#",
+      "type": "object",
+      "required": ["latitude"],
+      "properties": { "latitude": { "type": "number" } },
+    })
+    schema = create(:schema, name: "places", json: {
+      "id": "file:/places.json#",
+      "type": "array",
+      "items": { "$ref": "file:/item.json#" },
+    })
+
+    assert_matches_json_schema([{ "latitude": 1 }], schema)
+    refute_matches_json_schema(["1"], schema)
+  end
+
   test "when passed a Hash, validates that the schema matches" do
     schema = create(:schema, :location)
 
