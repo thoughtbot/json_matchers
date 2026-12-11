@@ -297,6 +297,27 @@ describe JsonMatchers, "#match_json_schema" do
     expect([{ "latitude": "1" }]).not_to match_json_schema(schema)
   end
 
+  it "does not parse documents without ids when resolving references to nested ids" do
+    unrelated = create(:schema, name: "node_modules/package", json: { "name": "unrelated" })
+    create(:schema, name: "shared", json: {
+      "id": "file:/shared.json#",
+      "definitions": {
+        "location": { "id": "file:/location.json#", "type": "object" },
+      },
+    })
+    schema = create(:schema, name: "places", json: {
+      "id": "file:/places.json#",
+      "type": "array",
+      "items": { "$ref": "file:/location.json#" },
+    })
+    allow(JsonMatchers::Parser).to receive(:new).and_call_original
+
+    expect([{}]).to match_json_schema(schema)
+    expect([1]).not_to match_json_schema(schema)
+    expect(JsonMatchers::Parser).not_to have_received(:new)
+      .with(Pathname.new(File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s)))
+  end
+
   it "ignores other JSON documents in the schema root that are not schemas" do
     create(:schema, name: "fixtures/array", json: [1, 2, 3])
     create(:schema, name: "fixtures/invalid", json: { "type": 5 })
