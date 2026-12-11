@@ -284,6 +284,30 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     refute_matches_json_schema([{ "latitude": "1" }], schema)
   end
 
+  test "does not parse documents without ids when resolving references to nested ids" do
+    unrelated = create(:schema, name: "node_modules/package", json: { "name": "unrelated" })
+    create(:schema, name: "shared", json: {
+      "id": "file:/shared.json#",
+      "definitions": {
+        "location": { "id": "file:/location.json#", "type": "object" },
+      },
+    })
+    schema = create(:schema, name: "places", json: {
+      "id": "file:/places.json#",
+      "type": "array",
+      "items": { "$ref": "file:/location.json#" },
+    })
+    parser = JsonMatchers::Parser.method(:new)
+    paths = []
+
+    JsonMatchers::Parser.stub(:new, ->(path) { paths << path.to_s; parser.call(path) }) do
+      assert_matches_json_schema([{}], schema)
+      refute_matches_json_schema([1], schema)
+    end
+
+    refute_includes paths, File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s)
+  end
+
   test "ignores other JSON documents in the schema root that are not schemas" do
     create(:schema, name: "fixtures/array", json: [1, 2, 3])
     create(:schema, name: "fixtures/invalid", json: { "type": 5 })

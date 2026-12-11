@@ -271,7 +271,7 @@ module JsonMatchers
     def index
       rescan if @listing.nil?
 
-      @index ||= @listing.each_with_object({}) do |(path, (_signature, uri)), index|
+      @index ||= @listing.each_with_object({}) do |(path, (_signature, uri, _ids)), index|
         index[uri] = path if uri
       end
     end
@@ -309,10 +309,15 @@ module JsonMatchers
     # valid). They shouldn't prevent unrelated schemas from being asserted
     # against, so they're skipped. An invalid schema still raises when it's
     # the one being asserted against.
+    #
+    # A document that doesn't declare an `id` (at any depth) can't be the
+    # target of a reference from another document, so it's skipped too.
     def each_schema
       return to_enum(:each_schema) unless block_given?
 
-      listing.each_key do |path|
+      listing.each do |path, (_signature, _uri, ids)|
+        next unless ids
+
         signature = signature(path)
         schema = parse(path)
 
@@ -350,7 +355,7 @@ module JsonMatchers
           if entry && entry.first == signature
             entry
           else
-            [signature, declared_uri(path)]
+            [signature, *declared_ids(path)]
           end
       end
 
@@ -363,10 +368,18 @@ module JsonMatchers
       changed
     end
 
-    # The URI of the `id` declared by the JSON document at `path`, as
-    # `JsonSchema` would assign it to the parsed schema.
-    def declared_uri(path)
+    # Reads the JSON document at `path`, and returns the URI of its `id` (as
+    # `JsonSchema` would assign it to the parsed schema), along with whether
+    # it declares an `id` at any depth.
+    def declared_ids(path)
       data = JSON.parse(File.read(path))
+
+      [declared_uri(data), declares_id?(data)]
+    rescue JSON::ParserError, SystemCallError
+      [nil, false]
+    end
+
+    def declared_uri(data)
       id = data["id"] if data.is_a?(Hash)
 
       return nil unless id.is_a?(String)
@@ -375,8 +388,19 @@ module JsonMatchers
       uri.fragment = nil
 
       uri.to_s.chomp("/") if uri.absolute? || uri.path.start_with?("/")
-    rescue JSON::ParserError, URI::Error, SystemCallError
+    rescue URI::Error
       nil
+    end
+
+    def declares_id?(data)
+      case data
+      when Hash
+        data["id"].is_a?(String) || data.each_value.any? { |value| declares_id?(value) }
+      when Array
+        data.any? { |value| declares_id?(value) }
+      else
+        false
+      end
     end
 
     def schema_files
