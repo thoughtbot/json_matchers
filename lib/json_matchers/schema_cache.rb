@@ -6,10 +6,17 @@ module JsonMatchers
   # references, and holds onto the results so that they can be shared across
   # assertions.
   #
-  # Parsing and expanding every schema is expensive (each expansion visits every
-  # schema in the document store), so the work is done once and only repeated
-  # when a schema file is added, removed, or modified.
+  # Expanding a schema's references visits every schema in the document store
+  # it's expanded against. Rather than expanding every schema against every
+  # other schema, each schema is expanded against the schemas it references
+  # (directly or indirectly), and only when an assertion depends on it.
+  #
+  # The work is only repeated when a schema file is added, removed, or
+  # modified.
   class SchemaCache
+    Document = Struct.new(:schema, :references, :expanded)
+    private_constant :Document
+
     attr_reader :schema_root
 
     def initialize(schema_root)
@@ -20,7 +27,7 @@ module JsonMatchers
     end
 
     # Returns the schema declared at `schema_path`, with its references
-    # expanded against every other schema within the schema root.
+    # expanded.
     #
     # Raises `JsonMatchers::InvalidSchemaError` when the schema at
     # `schema_path` cannot be parsed, and `JsonSchema::Error` when its
@@ -42,6 +49,7 @@ module JsonMatchers
     attr_reader :mutex, :expanded_schemas
 
     def reset
+      @documents = nil
       @document_store = nil
       @expanded_schemas = {}
     end
@@ -58,43 +66,150 @@ module JsonMatchers
       end
     end
 
-    # Expand references against a copy of the shared store, since expansion
-    # registers the schema (and its sub-schemas) with the store it is given.
     def expand(schema)
-      store = JsonSchema::DocumentStore.new
-      document_store.each { |_uri, stored_schema| store.add_schema(stored_schema) }
+      dependencies = dependencies_of(schema)
+
+      store =
+        if dependencies
+          dependencies.each { |document| expand_document(document, dependencies) }
+
+          build_store(dependencies.map(&:schema))
+        else
+          # Expansion registers the schema (and its sub-schemas) with the store
+          # it is given, so expand against a copy of the shared store.
+          build_store(document_store.map { |_uri, stored_schema| stored_schema })
+        end
 
       schema.expand_references!(store: store)
 
       schema
     end
 
-    def document_store
-      @document_store ||= build_document_store
+    # Expands a schema shared by the documents in the schema root against its
+    # dependencies, which must include all of its own dependencies.
+    #
+    # Schemas that fail to expand are left as-is. Should the asserted schema
+    # depend on one of them, its own expansion will fail with a message
+    # describing the unresolved reference.
+    def expand_document(document, dependencies)
+      return if document.expanded
+
+      document.schema.expand_references(store: build_store(dependencies.map(&:schema)))
+      document.expanded = true
     end
 
-    def build_document_store
-      document_store = JsonSchema::DocumentStore.new
+    # The documents referenced by `schema`, directly or indirectly.
+    #
+    # Returns `nil` when a reference can't be traced to the `id` of a document
+    # in the schema root (for example, a relative reference, or a reference to
+    # an `id` declared within a nested schema). Those references are resolved
+    # against a store containing every document instead.
+    def dependencies_of(schema)
+      pending = references_in(schema.data)
+      dependencies = {}
 
-      schemas = @fingerprint.compact.map { |path, *| parse_quietly(path) }.compact
-      schemas.each { |schema| document_store.add_schema(schema) }
+      return nil if pending.nil?
 
-      # Schemas that fail to expand are left in the store as-is. Should the
-      # asserted schema depend on one of them, its own expansion will fail
-      # with a message describing the unresolved reference.
-      schemas.each { |schema| schema.expand_references(store: document_store) }
+      until pending.empty?
+        uri = pending.shift
 
-      document_store
+        next if dependencies.key?(uri)
+
+        document = documents[uri]
+
+        return nil if document.nil? || document.references.nil?
+
+        dependencies[uri] = document
+        pending.concat(document.references)
+      end
+
+      dependencies.values
+    end
+
+    # Collects the URIs of every `$ref` within a schema's JSON, without the
+    # JSON Pointer fragment. References that resolve within the same schema
+    # don't have a URI.
+    #
+    # Returns `nil` when a reference has a relative URI.
+    def references_in(data, uris = [])
+      case data
+      when Hash
+        data.each do |key, value|
+          if key == "$ref" && value.is_a?(String)
+            uri = parse_reference_uri(value) or return nil
+
+            if uri == :local
+              next
+            elsif uri.absolute? || uri.host || uri.path.start_with?("/")
+              uris << uri.to_s
+            else
+              return nil
+            end
+          elsif references_in(value, uris).nil?
+            return nil
+          end
+        end
+      when Array
+        data.each { |value| return nil if references_in(value, uris).nil? }
+      end
+
+      uris
+    end
+
+    # Returns the URI portion of a `$ref`, `:local` when the reference
+    # resolves within the same schema, or `nil` when it can't be parsed.
+    def parse_reference_uri(reference)
+      JsonReference.reference(reference).uri || :local
+    rescue URI::Error
+      nil
+    end
+
+    # Documents in the schema root, keyed by the URI of their `id`. Schemas
+    # are parsed once and shared, and their references are expanded once one
+    # of them is asserted against.
+    def documents
+      @documents ||= each_schema.each_with_object({}) do |schema, documents|
+        documents[schema.uri.chomp("#")] =
+          Document.new(schema, references_in(schema.data), false)
+      end
+    end
+
+    # A store containing every schema in the schema root, each expanded
+    # against all of the others. This mirrors the store used before
+    # references could be traced to the documents they depend on.
+    def document_store
+      @document_store ||= begin
+        schemas = each_schema.to_a
+        store = build_store(schemas)
+
+        schemas.each { |schema| schema.expand_references(store: store) }
+
+        store
+      end
+    end
+
+    def build_store(schemas)
+      schemas.each_with_object(JsonSchema::DocumentStore.new) do |schema, store|
+        store.add_schema(schema)
+      end
     end
 
     # A schema root can contain JSON documents that aren't schemas (or aren't
     # valid). They shouldn't prevent unrelated schemas from being asserted
-    # against, so they're excluded from the store. An invalid schema still
-    # raises when it's the one being asserted against.
-    def parse_quietly(path)
-      Parser.new(Pathname.new(path)).parse
-    rescue InvalidSchemaError
-      nil
+    # against, so they're skipped. An invalid schema still raises when it's
+    # the one being asserted against.
+    def each_schema
+      return to_enum(:each_schema) unless block_given?
+
+      @fingerprint.compact.each do |path, *|
+        begin
+          schema = Parser.new(Pathname.new(path)).parse
+        rescue InvalidSchemaError
+          next
+        end
+
+        yield schema unless schema.uri.nil?
+      end
     end
 
     def schema_paths

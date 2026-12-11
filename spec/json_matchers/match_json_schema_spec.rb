@@ -236,6 +236,29 @@ describe JsonMatchers, "#match_json_schema" do
     expect(json).to match_json_schema(schema)
   end
 
+  it "resolves references to an id declared by a nested schema" do
+    create(:schema, name: "shared", json: {
+      "id": "file:/shared.json#",
+      "definitions": {
+        "location": {
+          "id": "file:/location.json#",
+          "type": "object",
+          "required": ["latitude"],
+          "properties": { "latitude": { "type": "number" } },
+        },
+      },
+    })
+    schema = create(:schema, name: "places", json: {
+      "id": "file:/places.json#",
+      "type": "array",
+      "items": { "$ref": "file:/location.json#" },
+      "example": { "$ref": "not a valid URI :::" },
+    })
+
+    expect([{ "latitude": 1 }]).to match_json_schema(schema)
+    expect([{ "latitude": "1" }]).not_to match_json_schema(schema)
+  end
+
   it "ignores other JSON documents in the schema root that are not schemas" do
     create(:schema, name: "fixtures/array", json: [1, 2, 3])
     create(:schema, name: "fixtures/invalid", json: { "type": 5 })

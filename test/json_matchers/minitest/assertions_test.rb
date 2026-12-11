@@ -221,6 +221,29 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     assert_matches_json_schema(json, schema)
   end
 
+  test "resolves references to an id declared by a nested schema" do
+    create(:schema, name: "shared", json: {
+      "id": "file:/shared.json#",
+      "definitions": {
+        "location": {
+          "id": "file:/location.json#",
+          "type": "object",
+          "required": ["latitude"],
+          "properties": { "latitude": { "type": "number" } },
+        },
+      },
+    })
+    schema = create(:schema, name: "places", json: {
+      "id": "file:/places.json#",
+      "type": "array",
+      "items": { "$ref": "file:/location.json#" },
+      "example": { "$ref": "not a valid URI :::" },
+    })
+
+    assert_matches_json_schema([{ "latitude": 1 }], schema)
+    refute_matches_json_schema([{ "latitude": "1" }], schema)
+  end
+
   test "ignores other JSON documents in the schema root that are not schemas" do
     create(:schema, name: "fixtures/array", json: [1, 2, 3])
     create(:schema, name: "fixtures/invalid", json: { "type": 5 })
