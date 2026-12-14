@@ -18,6 +18,12 @@ Style/BlockDelimiters:
     - 'test/**/*_test.rb'
     - 'spec/**/*_spec.rb'
 
+Layout/LineLength:
+  # RuboCop 1.80 allows lines to exceed the limit when the excess is a
+  # qualified constant name (like `File::FNM_EXTGLOB`). Hound's older versions
+  # of RuboCop didn't, and the limit is 80 characters.
+  AllowQualifiedName: false
+
 Metrics/BlockLength:
   Exclude:
     - 'spec/**/*'
