@@ -1,0 +1,9 @@
+# Hound's RuboCop configuration: this project's configuration, with the
+# `rubocop-rails` cops disabled. Hound runs them, even though this project's
+# configuration doesn't load `rubocop-rails`, and RuboCop refuses to configure
+# the cops of a plugin it hasn't loaded, so they're disabled here rather than
+# in .rubocop.yml.
+inherit_from: .rubocop.yml
+
+Rails:
+  Enabled: false

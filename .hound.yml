@@ -4,4 +4,4 @@
 rubocop:
   enabled: true
   version: 1.81.7
-  config_file: .rubocop.yml
+  config_file: .hound.rubocop.yml

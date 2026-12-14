@@ -2,6 +2,9 @@ inherit_from:
   - '.thoughtbot.rubocop.yml'
 
 AllCops:
+  # RuboCop reads the version of Ruby to target from the gemspec's
+  # `required_ruby_version`, but Hound doesn't have the gemspec.
+  TargetRubyVersion: 2.5
   # .thoughtbot.rubocop.yml replaces RuboCop's default exclusions, so restore
   # them. In CI, `bundler-cache` installs the bundle into vendor/bundle.
   Exclude:
