@@ -1,18 +1,27 @@
 inherit_from:
   - '.thoughtbot.rubocop.yml'
 
+AllCops:
+  # .thoughtbot.rubocop.yml replaces RuboCop's default exclusions, so restore
+  # them. In CI, `bundler-cache` installs the bundle into vendor/bundle.
+  Exclude:
+    - 'node_modules/**/*'
+    - 'tmp/**/*'
+    - 'vendor/**/*'
+    - '.git/**/*'
+  NewCops: disable
+  SuggestExtensions: false
+
 Style/BlockDelimiters:
   Enabled: true
   Exclude:
     - 'test/**/*_test.rb'
     - 'spec/**/*_spec.rb'
 
-Style/BracesAroundHashParameters:
-  Enabled: true
+Metrics/BlockLength:
   Exclude:
-    - 'test/**/*_test.rb'
-    - 'spec/**/*_spec.rb'
-    - 'spec/factories.rb'
+    - 'spec/**/*'
+    - 'test/**/*'
 
 Style/SymbolArray:
   Enabled: false
@@ -31,10 +40,10 @@ Style/TrailingCommaInHashLiteral:
     - 'spec/**/*_spec.rb'
     - 'spec/factories.rb'
 
-Layout/IndentHeredoc:
+Layout/HeredocIndentation:
   Enabled: false
 
-Layout/IndentHash:
+Layout/FirstHashElementIndentation:
   Enabled: true
   Exclude:
     - 'test/**/*_test.rb'

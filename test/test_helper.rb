@@ -5,4 +5,4 @@ JsonMatchers.schema_root = "/test/support/api/schemas"
 
 Minitest::Test.include(JsonMatchers::Minitest::Assertions)
 
-Dir["./test/support/**/*.rb"].each { |file| require file }
+Dir["./test/support/**/*.rb"].sort.each { |file| require file }

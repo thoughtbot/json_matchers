@@ -22,7 +22,8 @@ module JsonMatchers
     attr_reader :schema_path
 
     def validator
-      Validator.new(schema_path: schema_path, schema_cache: JsonMatchers.schema_cache)
+      Validator.new(schema_path: schema_path,
+                    schema_cache: JsonMatchers.schema_cache)
     end
   end
 end

@@ -69,7 +69,7 @@ describe JsonMatchers, "#match_json_schema" do
     expect(json).to match_json_schema("api/v1/schema")
   end
 
-  it "supports invalidating the referenced schema when using local references" do
+  it "supports local references within a referenced schema" do
     create(:schema, name: "post", json: {
       "$schema": "https://json-schema.org/draft-04/schema#",
       "id": "file:/post.json#",
@@ -236,7 +236,7 @@ describe JsonMatchers, "#match_json_schema" do
     expect(json).to match_json_schema(schema)
   end
 
-  it "validates against a schema whose references changed since a previous assertion" do
+  it "validates against references that changed since a previous assertion" do
     create(:schema, :location, name: "item")
     first, second = ["first", "second"].map do |name|
       create(:schema, name: name, json: {
@@ -249,13 +249,16 @@ describe JsonMatchers, "#match_json_schema" do
 
     expect(json).to match_json_schema(first)
 
-    create(:schema, name: "item", json: { "id": "file:/item.json#", "type": "string" })
+    create(:schema, name: "item", json: {
+      "id": "file:/item.json#",
+      "type": "string",
+    })
 
     expect(json).not_to match_json_schema(second)
     expect(json).not_to match_json_schema(first)
   end
 
-  it "resolves references to a schema added without changing its directory's modification time" do
+  it "resolves references to schemas added to an unchanged directory" do
     schema = create(:schema, name: "collection", json: {
       "id": "file:/collection.json#",
       "type": "array",

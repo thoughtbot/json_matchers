@@ -9,8 +9,8 @@ module JsonMatchers
       json_schema.validate!(payload.as_json, fail_fast: true)
 
       []
-    rescue JsonSchema::Error => error
-      [error.message]
+    rescue JsonSchema::Error => e
+      [e.message]
     end
 
     private

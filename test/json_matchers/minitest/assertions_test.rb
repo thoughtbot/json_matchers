@@ -55,7 +55,7 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     assert_matches_json_schema(json, "api/v1/schema")
   end
 
-  test "supports invalidating the referenced schema when using local references" do
+  test "supports local references within a referenced schema" do
     create(:schema, name: "post", json: {
       "$schema": "https://json-schema.org/draft-04/schema#",
       "id": "file:/post.json#",
@@ -222,7 +222,7 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     assert_matches_json_schema(json, schema)
   end
 
-  test "validates against a schema whose references changed since a previous assertion" do
+  test "validates against references that changed since a previous assertion" do
     create(:schema, :location, name: "item")
     first, second = ["first", "second"].map do |name|
       create(:schema, name: name, json: {
@@ -235,13 +235,16 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
 
     assert_matches_json_schema(json, first)
 
-    create(:schema, name: "item", json: { "id": "file:/item.json#", "type": "string" })
+    create(:schema, name: "item", json: {
+      "id": "file:/item.json#",
+      "type": "string",
+    })
 
     refute_matches_json_schema(json, second)
     refute_matches_json_schema(json, first)
   end
 
-  test "resolves references to a schema added without changing its directory's modification time" do
+  test "resolves references to schemas added to an unchanged directory" do
     schema = create(:schema, name: "collection", json: {
       "id": "file:/collection.json#",
       "type": "array",
@@ -256,7 +259,11 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     stat = File.method(:stat)
     create(:schema, :location, name: "item")
 
-    File.stub(:stat, ->(path) { path == directory ? unchanged : stat.call(path) }) do
+    stub = lambda do |path|
+      path == directory ? unchanged : stat.call(path)
+    end
+
+    File.stub(:stat, stub) do
       assert_matches_json_schema(json, schema)
     end
   end
@@ -584,7 +591,6 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     refute_matches_json_schema(json_as_array, schema)
   end
 
-
   test "validates against a schema referencing with 'definitions'" do
     schema = create(:schema, :referencing_definitions)
 
@@ -603,10 +609,8 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     refute_matches_json_schema(json_as_hash, schema)
   end
 
-  def assert_raises_error_containing(schema_or_body)
-    raised_error = assert_raises(Minitest::Assertion) do
-      yield
-    end
+  def assert_raises_error_containing(schema_or_body, &block)
+    raised_error = assert_raises(Minitest::Assertion, &block)
 
     sanitized_message = raised_error.message.squish
     json = JSON.pretty_generate(schema_or_body.to_h)
