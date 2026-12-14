@@ -253,6 +253,52 @@ one level of symbolic links is followed.
 
 [Dir.glob]: https://ruby-doc.org/core/Dir.html#method-c-glob
 
+### Adapters
+
+JsonMatchers validates JSON with an adapter for one of Ruby's JSON Schema
+implementations. Configure one with `JsonMatchers.adapter`, by the name of the
+gem it adapts:
+
+```ruby
+# spec/support/json_matchers.rb
+
+JsonMatchers.adapter = :json_schemer
+```
+
+| Adapter | Gem | JSON Schema drafts |
+| --- | --- | --- |
+| `:json_schema` (default) | [`json_schema`][json_schema] | draft-04 |
+| `"json-schema"` | [`json-schema`][json-schema] | drafts 1 through 4, and some of draft-06 |
+| `:json_schemer` | [`json_schemer`][json_schemer] | drafts 4, 6, 7, 2019-09, and 2020-12, and OpenAPI 3.0 and 3.1 |
+
+The default adapter's gem is installed along with JsonMatchers. To use another
+adapter, add its gem to your `Gemfile`.
+
+Whichever adapter is configured, schemas refer to the other schemas in
+`JsonMatchers.schema_root` by the `id` (or `$id`) they declare, and nothing is
+read from the network. (The `json_schema` gem only recognizes `id`.)
+
+The adapters differ in which keywords and formats they validate. Schemas that
+declare a `$schema` are validated against that draft (when the adapter supports
+it). Otherwise:
+
+* the `json_schema` adapter validates them against draft-04
+* the `json-schema` adapter validates them against draft-06, unless it's
+  configured with another version:
+  `JsonMatchers::Adapters::JsonValidator.new(version: "draft4")`
+* the `json_schemer` adapter validates them against draft-04, unless it's
+  configured with another meta-schema:
+  `JsonMatchers::Adapters::JsonSchemer.new(meta_schema: "https://json-schema.org/draft/2020-12/schema")`
+
+An adapter is any object that responds to `parse`, `registry`, `build`, and
+`validate`. See [`JsonMatchers::Adapters::Base`][adapter-base] for the
+interface.
+
+[json_schema]: https://github.com/brandur/json_schema
+[json-schema]: https://github.com/voxpupuli/json-schema
+[json_schemer]: https://github.com/davishmcclurg/json_schemer
+[adapter-base]: lib/json_matchers/adapters/base.rb
+
 ## Upgrading from `0.9.x`
 
 Calls to `match_json_schema` and `match_response_schema` no longer accept

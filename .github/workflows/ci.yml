@@ -10,7 +10,14 @@ permissions:
 
 jobs:
   test:
+    name: test (${{ matrix.adapter }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        adapter: [json_schema, json-schema, json_schemer]
+    env:
+      JSON_MATCHERS_ADAPTER: ${{ matrix.adapter }}
     steps:
       - uses: actions/checkout@v7
       - uses: ruby/setup-ruby@v1

@@ -1,6 +1,13 @@
 master
 ======
 
+* Add `JsonMatchers.adapter` to validate with the `json-schema` or
+  `json_schemer` gems instead of `json_schema` (which remains the default).
+  Adapters resolve references against the schemas in
+  `JsonMatchers.schema_root` by the `id` (or `$id`) they declare.
+* Raise `JsonMatchers::UnresolvableReferenceError` (instead of
+  `JsonSchema::Error`) from `JsonMatchers::SchemaCache#fetch` when a schema's
+  references can't be resolved.
 * Declare `required_ruby_version` as `>= 2.5` in the gemspec.
 * Parse and expand the schemas in `JsonMatchers.schema_root` once, then share
   them across assertions until a schema file is added, removed, or changed.

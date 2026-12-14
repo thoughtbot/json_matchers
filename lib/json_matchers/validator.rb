@@ -6,19 +6,15 @@ module JsonMatchers
     end
 
     def validate(payload)
-      json_schema.validate!(payload.as_json, fail_fast: true)
+      validator = schema_cache.fetch(schema_path)
 
-      []
-    rescue JsonSchema::Error => e
+      schema_cache.adapter.validate(validator, payload.as_json)
+    rescue UnresolvableReferenceError => e
       [e.message]
     end
 
     private
 
     attr_reader :schema_cache, :schema_path
-
-    def json_schema
-      schema_cache.fetch(schema_path)
-    end
   end
 end

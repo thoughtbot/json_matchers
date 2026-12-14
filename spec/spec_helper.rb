@@ -1,5 +1,7 @@
 require "json_matchers/rspec"
 
+JsonMatchers.adapter = ENV.fetch("JSON_MATCHERS_ADAPTER", "json_schema")
+
 Dir["./spec/support/**/*.rb"].sort.each { |file| require file }
 
 RSpec.configure do |config|
