@@ -22,4 +22,8 @@ module FileHelpers
 
     teardown_fixtures(original_schema_root)
   end
+
+  def expanded_path_to_schema(schema_name)
+    File.expand_path(JsonMatchers.path_to_schema(schema_name).to_s)
+  end
 end

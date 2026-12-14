@@ -108,15 +108,9 @@ module JsonMatchers
     # Expands the schema at `path`, and records the signatures of the files
     # it was expanded against.
     def expand(path, retry_stale: true)
-      signatures = { path => signature(path) }
       schema = Parser.new(Pathname.new(path)).parse
       dependencies = dependencies_of(schema)
-
-      if dependencies
-        dependencies.each { |document| signatures[document.path] = document.signature }
-      else
-        signatures.update(document_store_signatures)
-      end
+      signatures = signatures_for(path, dependencies)
 
       # The documents were parsed when they were first needed, which might
       # have been before they were last modified. Only start over once: should
@@ -127,20 +121,40 @@ module JsonMatchers
         return expand(path, retry_stale: false)
       end
 
-      store =
-        if dependencies
-          dependencies.each { |document| expand_document(document, dependencies) }
-
-          build_store(dependencies.map(&:schema))
-        else
-          # Expansion registers the schema (and its sub-schemas) with the store
-          # it is given, so expand against a copy of the shared store.
-          build_store(document_store.map { |_uri, stored_schema| stored_schema })
-        end
-
-      schema.expand_references!(store: store)
+      schema.expand_references!(store: store_for(dependencies))
 
       Expansion.new(schema, signatures)
+    end
+
+    # The signatures of the schema at `path` and the files its dependencies
+    # were parsed from. Without dependencies, it was expanded against the
+    # store containing every schema in the schema root.
+    def signatures_for(path, dependencies)
+      signatures = { path => signature(path) }
+
+      if dependencies
+        dependencies.each do |document|
+          signatures[document.path] = document.signature
+        end
+      else
+        signatures.update(document_store_signatures)
+      end
+
+      signatures
+    end
+
+    def store_for(dependencies)
+      if dependencies
+        dependencies.each do |document|
+          expand_document(document, dependencies)
+        end
+
+        build_store(dependencies.map(&:schema))
+      else
+        # Expansion registers the schema (and its sub-schemas) with the store
+        # it is given, so expand against a copy of the shared store.
+        build_store(document_store.map { |_uri, stored_schema| stored_schema })
+      end
     end
 
     # Expands a schema shared by the documents in the schema root against its
@@ -228,7 +242,8 @@ module JsonMatchers
     # was last listed is tried, and then the schema root is listed again.
     def document_for(uri)
       documents.fetch(uri) do
-        document = load_document(path_for(uri), uri) || load_document(index[uri], uri)
+        document =
+          load_document(path_for(uri), uri) || load_document(index[uri], uri)
 
         if document.nil? && !@listed
           rescan
@@ -256,7 +271,7 @@ module JsonMatchers
     def path_for(uri)
       uri = URI.parse(uri)
 
-      if [nil, "file"].include?(uri.scheme) && uri.host.to_s.empty? && uri.path.end_with?(".json")
+      if local_json_file?(uri)
         path = File.expand_path(File.join(root, uri.path))
 
         path if path.start_with?(File.join(root, "")) && schema_file?(path)
@@ -265,13 +280,19 @@ module JsonMatchers
       nil
     end
 
+    def local_json_file?(uri)
+      [nil, "file"].include?(uri.scheme) &&
+        uri.host.to_s.empty? &&
+        uri.path.end_with?(".json")
+    end
+
     # The paths of the documents in the schema root, keyed by the URI of their
     # `id`. Since a document is parsed (and its `id` compared) again when it's
     # needed, this is only used to find out which file declares an `id`.
     def index
       rescan if @listing.nil?
 
-      @index ||= @listing.each_with_object({}) do |(path, (_signature, uri, _ids)), index|
+      @index ||= @listing.each_with_object({}) do |(path, (_, uri, _)), index|
         index[uri] = path if uri
       end
     end
@@ -286,9 +307,8 @@ module JsonMatchers
         store = build_store(schemas)
 
         schemas.each { |schema| schema.expand_references(store: store) }
-        @document_store_signatures = entries.each_with_object({}) do |(path, signature), signatures|
-          signatures[path] = signature
-        end
+        @document_store_signatures =
+          entries.map { |path, signature, _schema| [path, signature] }.to_h
 
         store
       end
@@ -395,7 +415,8 @@ module JsonMatchers
     def declares_id?(data)
       case data
       when Hash
-        data["id"].is_a?(String) || data.each_value.any? { |value| declares_id?(value) }
+        data["id"].is_a?(String) ||
+          data.each_value.any? { |value| declares_id?(value) }
       when Array
         data.any? { |value| declares_id?(value) }
       else
@@ -405,14 +426,20 @@ module JsonMatchers
 
     def schema_files
       if schema_glob
-        Dir.glob(schema_glob, base: root).map { |path| File.expand_path(path, root) }.uniq.sort
+        Dir.glob(schema_glob, base: root).
+          map { |path| File.expand_path(path, root) }.
+          uniq.
+          sort
       else
         # follow one symlink and direct children
         # http://stackoverflow.com/questions/357754/can-i-traverse-symlinked-directories-in-ruby-with-a-glob
         #
         # The pattern matches nested entries more than once, so remove
         # duplicates.
-        Dir.glob("#{root}/**{,/*/**}/*.json").map { |path| File.expand_path(path) }.uniq.sort
+        Dir.glob("#{root}/**{,/*/**}/*.json").
+          map { |path| File.expand_path(path) }.
+          uniq.
+          sort
       end
     end
 
@@ -422,8 +449,10 @@ module JsonMatchers
 
       relative_path = path[File.join(root, "").length..-1]
 
+      flags = File::FNM_PATHNAME | File::FNM_EXTGLOB
+
       schema_glob.any? do |pattern|
-        File.fnmatch?(pattern, relative_path, File::FNM_PATHNAME | File::FNM_EXTGLOB)
+        File.fnmatch?(pattern, relative_path, flags)
       end
     end
   end
