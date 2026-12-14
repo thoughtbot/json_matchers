@@ -1,0 +1,5 @@
+# RuboCop 1.81.7 is the most recent version Hound supports.
+rubocop:
+  enabled: true
+  version: 1.81.7
+  config_file: .rubocop.yml
