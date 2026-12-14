@@ -284,8 +284,10 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     refute_matches_json_schema([{ "latitude": "1" }], schema)
   end
 
-  test "does not parse documents without ids when resolving references to nested ids" do
-    unrelated = create(:schema, name: "node_modules/package", json: { "name": "unrelated" })
+  test "skips documents without ids when resolving references to nested ids" do
+    unrelated = create(:schema, name: "node_modules/package", json: {
+      "name": "unrelated",
+    })
     create(:schema, name: "shared", json: {
       "id": "file:/shared.json#",
       "definitions": {
@@ -300,12 +302,17 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     parser = JsonMatchers::Parser.method(:new)
     paths = []
 
-    JsonMatchers::Parser.stub(:new, ->(path) { paths << path.to_s; parser.call(path) }) do
+    record = lambda do |path|
+      paths << path.to_s
+      parser.call(path)
+    end
+
+    JsonMatchers::Parser.stub(:new, record) do
       assert_matches_json_schema([{}], schema)
       refute_matches_json_schema([1], schema)
     end
 
-    refute_includes paths, File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s)
+    refute_includes paths, expanded_path_to_schema(unrelated.name)
   end
 
   test "ignores other JSON documents in the schema root that are not schemas" do
@@ -320,7 +327,9 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
   end
 
   test "only reads the JSON documents that an assertion references" do
-    unrelated = create(:schema, name: "node_modules/package", json: { "name": "unrelated" })
+    unrelated = create(:schema, name: "node_modules/package", json: {
+      "name": "unrelated",
+    })
     create(:schema, :location, name: "item")
     schema = create(:schema, name: "collection", json: {
       "id": "file:/collection.json#",
@@ -331,15 +340,22 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     read = File.method(:read)
     paths = []
 
-    File.stub(:read, ->(path, *args) { paths << path.to_s; read.call(path, *args) }) do
+    record = lambda do |path, *args|
+      paths << path.to_s
+      read.call(path, *args)
+    end
+
+    File.stub(:read, record) do
       assert_matches_json_schema(json, schema)
     end
 
-    refute_includes paths, File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s)
+    refute_includes paths, expanded_path_to_schema(unrelated.name)
   end
 
   test "only reads the JSON documents that JsonMatchers.schema_glob matches" do
-    unrelated = create(:schema, name: "node_modules/package", json: { "id": "unrelated" })
+    unrelated = create(:schema, name: "node_modules/package", json: {
+      "id": "unrelated",
+    })
     create(:schema, name: "shared/geo", json: {
       "id": "https://json-schema.org/geo",
       "type": "object",
@@ -353,18 +369,22 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     })
     read = File.method(:read)
     paths = []
+    record = lambda do |path, *args|
+      paths << path.to_s
+      read.call(path, *args)
+    end
 
     with_schema_glob(["schemas/**/*.json", "shared/*.json"]) do
-      File.stub(:read, ->(path, *args) { paths << path.to_s; read.call(path, *args) }) do
+      File.stub(:read, record) do
         assert_matches_json_schema([{ "latitude": 1 }], schema)
         refute_matches_json_schema([{ "latitude": "1" }], schema)
       end
     end
 
-    refute_includes paths, File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s)
+    refute_includes paths, expanded_path_to_schema(unrelated.name)
   end
 
-  test "does not resolve references to documents that JsonMatchers.schema_glob doesn't match" do
+  test "does not resolve references to documents outside schema_glob" do
     item = create(:schema, :location, name: "other/item")
     schema = create(:schema, name: "schemas/places", json: {
       "id": "file:/schemas/places.json#",
@@ -396,8 +416,11 @@ class AssertResponseMatchesSchemaTest < JsonMatchers::TestCase
     refute_matches_json_schema([{ "latitude": "1" }], schema)
   end
 
-  test "resolves references to the schema that declares the id, rather than its path" do
-    create(:schema, name: "item", json: { "id": "file:/other.json#", "type": "string" })
+  test "resolves references to the schema that declares the id" do
+    create(:schema, name: "item", json: {
+      "id": "file:/other.json#",
+      "type": "string",
+    })
     create(:schema, name: "nested/item", json: {
       "id": "file:/item.json#",
       "type": "object",

@@ -297,8 +297,10 @@ describe JsonMatchers, "#match_json_schema" do
     expect([{ "latitude": "1" }]).not_to match_json_schema(schema)
   end
 
-  it "does not parse documents without ids when resolving references to nested ids" do
-    unrelated = create(:schema, name: "node_modules/package", json: { "name": "unrelated" })
+  it "skips documents without ids when resolving references to nested ids" do
+    unrelated = create(:schema, name: "node_modules/package", json: {
+      "name": "unrelated",
+    })
     create(:schema, name: "shared", json: {
       "id": "file:/shared.json#",
       "definitions": {
@@ -314,8 +316,8 @@ describe JsonMatchers, "#match_json_schema" do
 
     expect([{}]).to match_json_schema(schema)
     expect([1]).not_to match_json_schema(schema)
-    expect(JsonMatchers::Parser).not_to have_received(:new)
-      .with(Pathname.new(File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s)))
+    expect(JsonMatchers::Parser).not_to have_received(:new).
+      with(Pathname.new(expanded_path_to_schema(unrelated.name)))
   end
 
   it "ignores other JSON documents in the schema root that are not schemas" do
@@ -330,7 +332,9 @@ describe JsonMatchers, "#match_json_schema" do
   end
 
   it "only reads the JSON documents that an assertion references" do
-    unrelated = create(:schema, name: "node_modules/package", json: { "name": "unrelated" })
+    unrelated = create(:schema, name: "node_modules/package", json: {
+      "name": "unrelated",
+    })
     create(:schema, :location, name: "item")
     schema = create(:schema, name: "collection", json: {
       "id": "file:/collection.json#",
@@ -341,8 +345,8 @@ describe JsonMatchers, "#match_json_schema" do
     allow(File).to receive(:read).and_call_original
 
     expect(json).to match_json_schema(schema)
-    expect(File).not_to have_received(:read)
-      .with(File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s))
+    expect(File).not_to have_received(:read).
+      with(expanded_path_to_schema(unrelated.name))
   end
 
   it "resolves references to a schema whose id does not match its path" do
@@ -362,8 +366,11 @@ describe JsonMatchers, "#match_json_schema" do
     expect([{ "latitude": "1" }]).not_to match_json_schema(schema)
   end
 
-  it "resolves references to the schema that declares the id, rather than its path" do
-    create(:schema, name: "item", json: { "id": "file:/other.json#", "type": "string" })
+  it "resolves references to the schema that declares the id" do
+    create(:schema, name: "item", json: {
+      "id": "file:/other.json#",
+      "type": "string",
+    })
     create(:schema, name: "nested/item", json: {
       "id": "file:/item.json#",
       "type": "object",
@@ -389,7 +396,9 @@ describe JsonMatchers, "#match_json_schema" do
     end
 
     it "only reads the JSON documents it matches" do
-      unrelated = create(:schema, name: "node_modules/package", json: { "id": "unrelated" })
+      unrelated = create(:schema, name: "node_modules/package", json: {
+      "id": "unrelated",
+    })
       create(:schema, name: "shared/geo", json: {
         "id": "https://json-schema.org/geo",
         "type": "object",
@@ -405,8 +414,8 @@ describe JsonMatchers, "#match_json_schema" do
 
       expect([{ "latitude": 1 }]).to match_json_schema(schema)
       expect([{ "latitude": "1" }]).not_to match_json_schema(schema)
-      expect(File).not_to have_received(:read)
-        .with(File.expand_path(JsonMatchers.path_to_schema(unrelated.name).to_s))
+      expect(File).not_to have_received(:read).
+        with(expanded_path_to_schema(unrelated.name))
     end
 
     it "does not resolve references to documents it doesn't match" do
