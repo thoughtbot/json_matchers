@@ -1,4 +1,6 @@
-# RuboCop 1.81.7 is the most recent version Hound supports.
+# RuboCop 1.81.7 is the most recent version Hound supports. Keep `version` in
+# sync with the `rubocop` version in the Gemfile, so that Hound reviews pull
+# requests the same way `bundle exec rake` lints them.
 rubocop:
   enabled: true
   version: 1.81.7

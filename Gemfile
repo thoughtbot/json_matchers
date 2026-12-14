@@ -11,3 +11,6 @@ gem "minitest"
 gem "minitest-mock"
 gem "rake"
 gem "rspec", "~> 3.0"
+# Keep the RuboCop version in sync with .hound.yml.
+gem "rubocop", "1.81.7", require: false
+gem "rubocop-performance", "1.26.1", require: false
