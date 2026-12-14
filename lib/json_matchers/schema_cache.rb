@@ -166,7 +166,9 @@ module JsonMatchers
     def expand_document(document, dependencies)
       return if document.expanded
 
-      document.schema.expand_references(store: build_store(dependencies.map(&:schema)))
+      store = build_store(dependencies.map(&:schema))
+
+      document.schema.expand_references(store: store)
       document.expanded = true
     end
 
@@ -202,36 +204,48 @@ module JsonMatchers
     # JSON Pointer fragment. References that resolve within the same schema
     # don't have a URI.
     #
-    # Returns `nil` when a reference has a relative URI.
-    def references_in(data, uris = [])
-      case data
-      when Hash
-        data.each do |key, value|
-          if key == "$ref" && value.is_a?(String)
-            uri = parse_reference_uri(value) or return nil
+    # Returns `nil` when a reference can't be parsed, or has a relative URI.
+    def references_in(data)
+      uris = []
 
-            if uri == :local
-              next
-            elsif uri.absolute? || uri.host || uri.path.start_with?("/")
-              uris << uri.to_s
-            else
-              return nil
-            end
-          elsif references_in(value, uris).nil?
-            return nil
-          end
-        end
-      when Array
-        data.each { |value| return nil if references_in(value, uris).nil? }
+      each_reference(data) do |reference|
+        uri = reference_uri(reference)
+
+        return nil if uri.nil?
+
+        uris << uri unless uri == :local
       end
 
       uris
     end
 
+    # Yields the value of every `$ref` within a schema's JSON.
+    def each_reference(data, &block)
+      case data
+      when Hash
+        data.each do |key, value|
+          if key == "$ref" && value.is_a?(String)
+            yield value
+          else
+            each_reference(value, &block)
+          end
+        end
+      when Array
+        data.each { |value| each_reference(value, &block) }
+      end
+    end
+
     # Returns the URI portion of a `$ref`, `:local` when the reference
-    # resolves within the same schema, or `nil` when it can't be parsed.
-    def parse_reference_uri(reference)
-      JsonReference.reference(reference).uri || :local
+    # resolves within the same schema, or `nil` when it can't be parsed or is
+    # relative.
+    def reference_uri(reference)
+      uri = JsonReference.reference(reference).uri
+
+      if uri.nil?
+        :local
+      elsif uri.absolute? || uri.host || uri.path.start_with?("/")
+        uri.to_s
+      end
     rescue URI::Error
       nil
     end

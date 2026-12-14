@@ -1,6 +1,7 @@
 master
 ======
 
+* Declare `required_ruby_version` as `>= 2.5` in the gemspec.
 * Parse and expand the schemas in `JsonMatchers.schema_root` once, then share
   them across assertions until a schema file is added, removed, or changed.
   Fixes the slowdown introduced in `0.11.0`. [#101]
