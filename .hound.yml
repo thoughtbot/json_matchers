@@ -1,7 +1,13 @@
+# Review pull requests with this project's configuration alone. Without this,
+# Hound merges in thoughtbot's organization-wide configuration (from
+# thoughtbot/guides), which loads `rubocop-rails` and reports offenses that
+# `bundle exec rake` doesn't.
+use_org_config: false
+
 # RuboCop 1.81.7 is the most recent version Hound supports. Keep `version` in
 # sync with the `rubocop` version in the Gemfile, so that Hound reviews pull
 # requests the same way `bundle exec rake` lints them.
 rubocop:
   enabled: true
   version: 1.81.7
-  config_file: .hound.rubocop.yml
+  config_file: .rubocop.yml
